@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>2 Player Survival FIXED</title>
+
+<style>
+body{
+  margin:0;
+  overflow:hidden;
+  background:black;
+}
+video,canvas{
+  position:absolute;
+  top:0;left:0;
+  width:100vw;
+  height:100vh;
+  object-fit:cover;
+}
+video{
+  transform:scaleX(-1);
+}
+#ui{
+  position:absolute;
+  top:20px;
+  left:20px;
+  color:white;
+  background:rgba(0,0,0,0.7);
+  padding:12px;
+  border-radius:10px;
+  font-family:Arial;
+  z-index:10;
+}
+</style>
+</head>
+
+<body>
+
+<video id="video" autoplay muted playsinline></video>
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  P1: <span id="score1">0</span> |
+  P2: <span id="score2">0</span><br>
+  Status P1: <span id="status1">Hidup</span> |
+  Status P2: <span id="status2">Hidup</span>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+
+// =====================
+// IMAGE (SAFE LOAD)
+// =====================
+function loadImage(src){
+  const img = new Image();
+  img.src = src;
+  img.onerror = () => {
+    console.log("Gagal load:", src);
+    img.failed = true;
+  };
+  return img;
+}
+
+const imgBurger = loadImage("image/burger.jpeg");
+const imgApple  = loadImage("image/apel.jpeg");
+const imgBomb   = loadImage("image/bomb.jpeg");
+
+const imgPlayerOpen  = loadImage("image/player_open.jpeg");
+const imgPlayerClose = loadImage("image/player_close.jpeg");
+
+// =====================
+// PLAYER
+// =====================
+let p1 = { x: canvas.width*0.3, y: canvas.height*0.78, open:false, score:0, alive:true };
+let p2 = { x: canvas.width*0.7, y: canvas.height*0.78, open:false, score:0, alive:true };
+
+// =====================
+// FOOD
+// =====================
+let foods = [];
+
+function spawnFood(){
+  if(foods.length >= 8) return;
+
+  const types = ["burger","apple","bomb"];
+  foods.push({
+    x: Math.random()*(canvas.width-80),
+    y: -50,
+    speed: 4,
+    type: types[Math.floor(Math.random()*types.length)]
+  });
+}
+
+function hit(p,f){
+  return (
+    f.x > p.x-50 &&
+    f.x < p.x+50 &&
+    f.y > p.y-50 &&
+    f.y < p.y+50
+  );
+}
+
+// =====================
+// DRAW FALLBACK IMAGE
+// =====================
+function drawImageSafe(img, x, y, w, h, colorFallback){
+  if(img && !img.failed && img.complete){
+    ctx.drawImage(img, x, y, w, h);
+  } else {
+    ctx.fillStyle = colorFallback;
+    ctx.fillRect(x, y, w, h);
+  }
+}
+
+// =====================
+// GAME LOOP
+// =====================
+function loop(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // PLAYER DRAW
+  if(p1.alive){
+    drawImageSafe(
+      p1.open ? imgPlayerOpen : imgPlayerClose,
+      p1.x, p1.y, 80, 80, "blue"
+    );
+  }
+
+  if(p2.alive){
+    drawImageSafe(
+      p2.open ? imgPlayerOpen : imgPlayerClose,
+      p2.x, p2.y, 80, 80, "green"
+    );
+  }
+
+  // FOOD
+  for(let i=foods.length-1;i>=0;i--){
+    let f = foods[i];
+    f.y += f.speed;
+
+    let img = f.type==="burger"?imgBurger:
+              f.type==="apple"?imgApple:imgBomb;
+
+    drawImageSafe(img, f.x, f.y, 60, 60, "red");
+
+    // P1
+    if(p1.alive && p1.open && hit(p1,f)){
+      if(f.type==="bomb"){
+        p1.alive=false;
+        document.getElementById("status1").innerText="Kalah";
+      }else p1.score++;
+      foods.splice(i,1);
+      continue;
+    }
+
+    // P2
+    if(p2.alive && p2.open && hit(p2,f)){
+      if(f.type==="bomb"){
+        p2.alive=false;
+        document.getElementById("status2").innerText="Kalah";
+      }else p2.score++;
+      foods.splice(i,1);
+      continue;
+    }
+
+    if(f.y>canvas.height) foods.splice(i,1);
+  }
+
+  document.getElementById("score1").innerText=p1.score;
+  document.getElementById("score2").innerText=p2.score;
+
+  requestAnimationFrame(loop);
+}
+
+// =====================
+// FACE MESH
+// =====================
+const faceMesh = new FaceMesh({
+  locateFile: file =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+  maxNumFaces:2,
+  minDetectionConfidence:0.6,
+  minTrackingConfidence:0.6
+});
+
+faceMesh.onResults(res=>{
+  const f = res.multiFaceLandmarks;
+
+  if(f[0]){
+    let nose = f[0][1];
+    let top = f[0][13];
+    let bottom = f[0][14];
+
+    p1.x = canvas.width - nose.x*canvas.width;
+    p1.open = Math.abs(bottom.y-top.y) > 0.03;
+  }
+
+  if(f[1]){
+    let nose = f[1][1];
+    let top = f[1][13];
+    let bottom = f[1][14];
+
+    p2.x = canvas.width - nose.x*canvas.width;
+    p2.open = Math.abs(bottom.y-top.y) > 0.03;
+  }
+});
+
+// CAMERA
+const camera = new Camera(video,{
+  onFrame: async()=>{
+    await faceMesh.send({image:video});
+  },
+  width:640,
+  height:480
+});
+
+navigator.mediaDevices.getUserMedia({video:true})
+.then(stream=>{
+  video.srcObject=stream;
+});
+
+camera.start();
+
+// START
+setInterval(spawnFood,1200);
+loop();
+</script>
+
+</body>
+</html>
